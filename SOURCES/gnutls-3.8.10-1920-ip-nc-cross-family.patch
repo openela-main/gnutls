@@ -1,0 +1,159 @@
+From b97bb6b1fbfabc292270e3cc4dab2057eae78edc Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Wed, 29 Jul 2026 18:32:03 +0200
+Subject: [PATCH 1/2] x509: fix cross-family IP constraints handling
+
+An IPv6 permitted name constraint did not preclude matching IPv4 SAN
+and vice versa.
+The addresses from the address family not in the permitted constraints
+are now rejected.
+
+Fixes: #1920
+Reported-by: Huzaifa Sidhpurwala, Red Hat Product Security <huzaifas@redhat.com>
+Introduced-in: 6c166c70a30a483a81ecf3b1ee4ff83dbf480bf5 3.5.4
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+ lib/x509/name_constraints.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/lib/x509/name_constraints.c b/lib/x509/name_constraints.c
+index a4578b0ea..d19c21a6a 100644
+--- a/lib/x509/name_constraints.c
++++ b/lib/x509/name_constraints.c
+@@ -1632,12 +1632,12 @@ static unsigned check_ip_constraints(gnutls_x509_name_constraints_t nc,
+ 			if (rtype != GNUTLS_SAN_IPADDRESS)
+ 				continue;
+ 
++			allowed_found = 1;
++
+ 			/* do not check IPv4 against IPv6 constraints and vice versa */
+ 			if (name->size != rname.size / 2)
+ 				continue;
+ 
+-			allowed_found = 1;
+-
+ 			if (ip_in_cidr(name, &rname) != 0)
+ 				return 1; /* accepted */
+ 		}
+-- 
+2.56.0
+
+
+From 6d164ebd71b710a4da783bc6c78e09469fac7350 Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Wed, 29 Jul 2026 19:02:36 +0200
+Subject: [PATCH 2/2] tests/name-constraints-ip: add tests for #1920
+
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+ tests/name-constraints-ip.c | 72 ++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 71 insertions(+), 1 deletion(-)
+
+diff --git a/tests/name-constraints-ip.c b/tests/name-constraints-ip.c
+index b4f67a6ca..ed0eb8afa 100644
+--- a/tests/name-constraints-ip.c
++++ b/tests/name-constraints-ip.c
+@@ -320,6 +320,11 @@ static void check_simple_intersection(void **glob_state)
+ 	ip->size = 4; // strip network mask
+ 	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
+ 	check_test_result(ret, IP_REJECTED, ip);
++
++	parse_cidr("::ffff:cb00:7102/128", ip); // v6 (mapping of a v4)
++	ip->size = 16; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
+ }
+ 
+ static void check_empty_intersection(void **glob_state)
+@@ -546,6 +551,11 @@ static void check_ipv6_intersection(void **glob_state)
+ 	ip->size = 16; // strip network mask
+ 	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
+ 	check_test_result(ret, IP_REJECTED, ip);
++
++	parse_cidr("127.0.0.1/32", ip); // v4
++	ip->size = 4; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
+ }
+ 
+ static void check_empty_ipv4_intersection_ipv6_remains(void **glob_state)
+@@ -719,6 +729,62 @@ static void check_ipv4v6_single_constraint_each(void **glob_state)
+ 	check_test_result(ret, IP_REJECTED, ip);
+ }
+ 
++static void check_ipv4_only(void **glob_state)
++{
++	/* 12: test IPv4 range against IPv4 and IPv6 SAN */
++	int ret;
++	gnutls_x509_name_constraints_t nc = ((test_vars_t *)*glob_state)->nc;
++	gnutls_datum_t *ip = &(((test_vars_t *)*glob_state)->ip);
++
++	parse_cidr("127.0.113.0/24", ip);
++	ret = gnutls_x509_name_constraints_add_permitted(
++		nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_for_error(ret);
++
++	parse_cidr("127.0.113.2/32", ip);
++	ip->size = 4; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_ACCEPTED, ip);
++
++	parse_cidr("127.0.112.2/32", ip);
++	ip->size = 4; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
++
++	parse_cidr("::1/128", ip);
++	ip->size = 16; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
++}
++
++static void check_ipv6_only(void **glob_state)
++{
++	/* 13: test IPv6 range against IPv6 and IPv4 SAN */
++	int ret;
++	gnutls_x509_name_constraints_t nc = ((test_vars_t *)*glob_state)->nc;
++	gnutls_datum_t *ip = &(((test_vars_t *)*glob_state)->ip);
++
++	parse_cidr("bfa6::/16", ip);
++	ret = gnutls_x509_name_constraints_add_permitted(
++		nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_for_error(ret);
++
++	parse_cidr("bfa6:ab01::/128", ip);
++	ip->size = 16; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_ACCEPTED, ip);
++
++	parse_cidr("bfa7:ab01::/128", ip);
++	ip->size = 16; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
++
++	parse_cidr("127.0.113.2/32", ip);
++	ip->size = 4; // strip network mask
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_IPADDRESS, ip);
++	check_test_result(ret, IP_REJECTED, ip);
++}
++
+ static int setup(void **state)
+ {
+ 	test_vars_t *test_vars = gnutls_malloc(sizeof(test_vars_t));
+@@ -774,7 +840,11 @@ int main(int argc, char **argv)
+ 		cmocka_unit_test_setup_teardown(
+ 			check_empty_ipv4v6_intersections, setup, teardown),
+ 		cmocka_unit_test_setup_teardown(
+-			check_ipv4v6_single_constraint_each, setup, teardown)
++			check_ipv4v6_single_constraint_each, setup, teardown),
++		cmocka_unit_test_setup_teardown(check_ipv4_only, setup,
++						teardown),
++		cmocka_unit_test_setup_teardown(check_ipv6_only, setup,
++						teardown),
+ 	};
+ 	return cmocka_run_group_tests(tests, NULL, NULL);
+ }
+-- 
+2.56.0
+

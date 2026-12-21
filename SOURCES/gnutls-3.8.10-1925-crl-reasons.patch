@@ -1,0 +1,28 @@
+From 8a193af0f96e95e87215df1ea952010664c8d2f3 Mon Sep 17 00:00:00 2001
+From: Zoltan Fridrich <zfridric@redhat.com>
+Date: Wed, 13 May 2026 16:33:59 +0200
+Subject: [PATCH] Initialize reasons in CRL DistributionPoint parsing
+
+Fixes: #1925
+Introduced-in: 2bd323f728d75c44a2d7398503178b75e5b63263 3.3.0
+Reported-by: Huzaifa Sidhpurwala, Red Hat Product Security <huzaifas@redhat.com>
+Signed-off-by: Zoltan Fridrich <zfridric@redhat.com>
+---
+ lib/x509/x509_ext.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/lib/x509/x509_ext.c b/lib/x509/x509_ext.c
+index c73df2e97..04f50377e 100644
+--- a/lib/x509/x509_ext.c
++++ b/lib/x509/x509_ext.c
+@@ -2390,6 +2390,7 @@ int gnutls_x509_ext_import_crl_dist_points(const gnutls_datum_t *ext,
+ 	do {
+ 		snprintf(name, sizeof(name), "?%u.reasons", (unsigned)i + 1);
+ 
++		memset(reasons, 0, sizeof(reasons));
+ 		len = sizeof(reasons);
+ 		result = asn1_read_value(c2, name, reasons, &len);
+ 
+-- 
+2.56.0
+

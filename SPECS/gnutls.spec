@@ -13,7 +13,7 @@ print(string.sub(hash, 0, 16))
 }
 
 Version: 3.8.10
-Release: 9%{?dist}
+Release: 10%{?dist}
 # not upstreamed
 Patch: gnutls-3.2.7-rpath.patch
 Patch: gnutls-3.7.2-enable-intel-cet.patch
@@ -73,6 +73,24 @@ Patch: gnutls-3.8.10-1817-security-parameters.patch
 Patch: gnutls-3.8.10-1820-p11p-kdf.patch
 # https://gitlab.com/gnutls/gnutls/-/merge_requests/2100
 Patch: gnutls-3.8.10-fips-pct-hash-sign.patch
+
+# CVE fixes backported from 3.8.14 release
+# (https://gitlab.com/gnutls/gnutls/-/merge_requests/2186)
+Patch: gnutls-3.8.10-CVE-2026-127039-pcert-zeroize.patch
+Patch: gnutls-3.8.10-CVE-2026-127040-rsa-psk-return.patch
+# non-CVE security fixes from the same release
+Patch: gnutls-3.8.10-1870-priority-return.patch
+Patch: gnutls-3.8.10-1818-asn1-boundaries.patch
+Patch: gnutls-3.8.10-1856-p11p-aead-mac.patch
+Patch: gnutls-3.8.10-1866-crldist-leak.patch
+Patch: gnutls-3.8.10-1857-dsa-q-reject.patch
+Patch: gnutls-3.8.10-1925-crl-reasons.patch
+Patch: gnutls-3.8.10-1920-ip-nc-cross-family.patch
+Patch: gnutls-3.8.10-1836-nc-unsupported-reject.patch
+Patch: gnutls-3.8.10-1890-nc-dn-subject.patch
+Patch: gnutls-3.8.10-1875-verify-all-san.patch
+# intentionally omitted: CVE-2026-127231 (not in 3.8.10)
+# intentionally omitted: #1865 (FreeBSD), #1867 (Windows)
 
 %bcond_without bootstrap
 %bcond_without dane
@@ -518,6 +536,20 @@ make check %{?_smp_mflags} GNUTLS_SYSTEM_PRIORITY_FILE=/dev/null XFAIL_TESTS="$x
 %endif
 
 %changelog
+* Thu Nov 26 2026 Alexander Sosedkin <asosedkin@redhat.com> - 3.8.10-10
+- Fix CVE-2026-127039 (cert auth, Low, missing zeroization)
+- Fix CVE-2026-127040 (PSK auth, Low, missing return)
+- Fix upstream security issue #1818 (defensive ASN.1 boundary checks)
+- Fix upstream security issue #1836 (unsupported name constraints)
+- Fix upstream security issue #1856 (PKCS#11 error checks)
+- Fix upstream security issue #1857 (DSA q > 512, deterministic mode)
+- Fix upstream security issue #1866 (print_crldist leak)
+- Fix upstream security issue #1870 (priority API missing return)
+- Fix upstream security issue #1875 (check all SAN types)
+- Fix upstream security issue #1890 (DN constraints vs subject)
+- Fix upstream security issue #1920 (cross-family IP constraints)
+- Fix upstream security issue #1925 (uninitialized CRL DP reasons)
+
 * Mon Sep 21 2026 Alexander Sosedkin <asosedkin@redhat.com> - 3.8.10-9
 - Mark ML-KEM FIPS-unapproved (RHEL-250213)
 

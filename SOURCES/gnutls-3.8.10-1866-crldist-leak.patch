@@ -1,0 +1,28 @@
+From a89e27316723c40810a230c84eb0b352ae9d544e Mon Sep 17 00:00:00 2001
+From: Zoltan Fridrich <zfridric@redhat.com>
+Date: Tue, 5 May 2026 16:30:09 +0200
+Subject: [PATCH] x509/output.c: fix leak in print_crldist
+
+Fixes: #1866
+Reported-by: Joshua Rogers of AISLE Research Team <joshua@joshua.hu>
+Signed-off-by: Zoltan Fridrich <zfridric@redhat.com>
+---
+ lib/x509/output.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/x509/output.c b/lib/x509/output.c
+index 5c54c778d..7357ea0f5 100644
+--- a/lib/x509/output.c
++++ b/lib/x509/output.c
+@@ -742,7 +742,7 @@ static void print_crldist(gnutls_buffer_st *str, gnutls_datum_t *der)
+ 		else if (err < 0) {
+ 			addf(str, "error: get_crl_dist_points: %s\n",
+ 			     gnutls_strerror(err));
+-			return;
++			goto cleanup;
+ 		}
+ 
+ 		print_name(str, "\t\t\t", type, &dist, 0);
+-- 
+2.56.0
+

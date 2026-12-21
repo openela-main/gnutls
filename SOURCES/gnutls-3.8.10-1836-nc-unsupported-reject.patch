@@ -1,0 +1,396 @@
+From 62d2d1db5276b969ac61e2212c5543960e346a51 Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Mon, 3 Aug 2026 16:05:21 +0200
+Subject: [PATCH 1/5] x509/name_constraints: rename
+ check_unsupported_constraint*...
+
+... functions to lower confusion:
+* check_unsupported_constraint -> has_constraints_of_type
+  since all it does is a SAN type presence check on nc
+* check_unsupported_constraint2 -> check_unsupported_constraint
+  since it does the generic handling of unsupported constraint type
+  for a given certificate
+
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+ lib/x509/name_constraints.c | 22 +++++++++++-----------
+ 1 file changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/lib/x509/name_constraints.c b/lib/x509/name_constraints.c
+index c0280d6..c34b01d 100644
+--- a/lib/x509/name_constraints.c
++++ b/lib/x509/name_constraints.c
+@@ -1290,16 +1290,16 @@ static unsigned email_matches(const gnutls_datum_t *name,
+  * Returns: true if the certification is acceptable, and false otherwise.
+  */
+ static unsigned
+-check_unsupported_constraint(gnutls_x509_name_constraints_t nc,
+-			     gnutls_x509_subject_alt_name_t type)
++has_constraints_of_type(gnutls_x509_name_constraints_t nc,
++			    gnutls_x509_subject_alt_name_t type)
+ {
+ 	unsigned i;
+ 	int ret;
+ 	unsigned rtype;
+ 	gnutls_datum_t rname;
+ 
+-	/* check if there is a restrictions with that type, if
+-	 * yes, then reject the name.
++	/* check if there are restrictions with that type,
++	 * if yes, then reject the name.
+ 	 */
+ 	i = 0;
+ 	do {
+@@ -1507,7 +1507,7 @@ unsigned gnutls_x509_name_constraints_check(gnutls_x509_name_constraints_t nc,
+ 	if (type == GNUTLS_SAN_IPADDRESS)
+ 		return check_ip_constraints(nc, name);
+ 
+-	return check_unsupported_constraint(nc, type);
++	return has_constraints_of_type(nc, type);
+ }
+ 
+ /* This function checks for unsupported constraints, that we also
+@@ -1518,9 +1518,9 @@ unsigned gnutls_x509_name_constraints_check(gnutls_x509_name_constraints_t nc,
+  * Returns: true if the certification is acceptable, and false otherwise
+  */
+ static unsigned
+-check_unsupported_constraint2(gnutls_x509_crt_t cert,
+-			      gnutls_x509_name_constraints_t nc,
+-			      gnutls_x509_subject_alt_name_t type)
++check_unsupported_constraint(gnutls_x509_crt_t cert,
++			    gnutls_x509_name_constraints_t nc,
++			    gnutls_x509_subject_alt_name_t type)
+ {
+ 	unsigned idx, found_one;
+ 	char name[MAX_CN];
+@@ -1547,7 +1547,7 @@ check_unsupported_constraint2(gnutls_x509_crt_t cert,
+ 	}
+ 
+ 	if (found_one != 0)
+-		return check_unsupported_constraint(nc, type);
++		return has_constraints_of_type(nc, type);
+ 
+ 	/* no name was found in the certificate, so accept */
+ 	return 1;
+@@ -1761,9 +1761,9 @@ gnutls_x509_name_constraints_check_crt(gnutls_x509_name_constraints_t nc,
+ 			return gnutls_assert_val(1);
+ 		}
+ 	} else if (type == GNUTLS_SAN_URI) {
+-		return check_unsupported_constraint2(cert, nc, type);
++		return check_unsupported_constraint(cert, nc, type);
+ 	} else
+-		return check_unsupported_constraint(nc, type);
++		return has_constraints_of_type(nc, type);
+ }
+ 
+ /**
+-- 
+2.56.0
+
+From 6e11fea0d5c5886bd215b81fb35baf10b031c8d8 Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Mon, 3 Aug 2026 17:56:18 +0200
+Subject: [PATCH 2/5] x509/name_constraints: treat unsupported constraints equally
+
+Don't special-case URI/DN SAN
+and reject all kinds of unsupported constraints equally
+if they're present in the certificate.
+
+This commit is required for the follow-up #1875 fix as well.
+
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+  lib/x509/name_constraints.c | 5 ++---
+  1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/lib/x509/name_constraints.c b/lib/x509/name_constraints.c
+index c34b01d..6a3fea2 100644
+--- a/lib/x509/name_constraints.c
++++ b/lib/x509/name_constraints.c
+@@ -1760,10 +1760,9 @@ gnutls_x509_name_constraints_check_crt(gnutls_x509_name_constraints_t nc,
+ 			 */
+ 			return gnutls_assert_val(1);
+ 		}
+-	} else if (type == GNUTLS_SAN_URI) {
++	} else {
+ 		return check_unsupported_constraint(cert, nc, type);
+-	} else
+-		return has_constraints_of_type(nc, type);
++	}
+ }
+ 
+ /**
+-- 
+2.56.0
+
+From 53cfca1c81d7dd3339c9e44a275437773dbe9d06 Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Thu, 20 Aug 2026 14:22:36 +0200
+Subject: [PATCH 3/5] x509/name_constraints: simplify has_constraints_of_type
+
+get_excluded returns either 0 or a negative error
+
+Suggested-by: Daiki Ueno <ueno@gnu.org>
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+ lib/x509/name_constraints.c | 18 +++++++-----------
+ 1 file changed, 7 insertions(+), 11 deletions(-)
+
+diff --git a/lib/x509/name_constraints.c b/lib/x509/name_constraints.c
+index 6a3fea2..81ac98c 100644
+--- a/lib/x509/name_constraints.c
++++ b/lib/x509/name_constraints.c
+@@ -1301,18 +1301,14 @@ has_constraints_of_type(gnutls_x509_name_constraints_t nc,
+ 	/* check if there are restrictions with that type,
+ 	 * if yes, then reject the name.
+ 	 */
+-	i = 0;
+-	do {
+-		ret = gnutls_x509_name_constraints_get_excluded(nc, i++, &rtype,
++	for (i = 0;; i++) {
++		ret = gnutls_x509_name_constraints_get_excluded(nc, i, &rtype,
+ 								&rname);
+-		if (ret >= 0) {
+-			if (rtype != type)
+-				continue;
+-			else
+-				return gnutls_assert_val(0);
+-		}
+-
+-	} while (ret == 0);
++		if (ret < 0)
++			break;
++		if (rtype == type)
++			return gnutls_assert_val(0);
++	}
+ 
+ 	return 1;
+ }
+-- 
+2.56.0
+
+From 988f435abdd33c66c75ca2069118e9f1c7fb0206 Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Mon, 3 Aug 2026 17:58:47 +0200
+Subject: [PATCH 4/5] x509/name_constraints: reject on unsupported permitted
+ constraints
+
+Since we don't match SAN against unsupported permitted name constraints,
+fail closed and reject if any permitted constraints are present.
+
+If a CA certificate contained nameConstraints with
+permittedSubtrees of URI or directoryName types,
+GnuTLS would silently ignore them and accept any leaf SAN of that type.
+For types without SAN-constraint matching implemented, it fails closed now:
+in the presence of constraints for an unsupported SAN type,
+any certificate featuring a SAN of that type is rejected.
+
+One consequence is that certs with a valid subject DN are now rejected,
+not just the invalid ones.
+
+Fixes: #1836
+Fixes: #1851
+Fixes: #1890
+Fixes: #1894
+Fixes: #1895
+Reported-by: Zou Dikai
+Reported-by: Joshua Rogers of AISLE Research Team <joshua@joshua.hu>
+Reported-by: Jack Lloyd <jack.lloyd@gmail.com>
+Reported-by: Mitchell Benjamin of Revamp Studio <mitchell@revampstudio.com.au>
+Reported-by: Corban Villa of UC Berkeley <corban.villa@berkeley.edu>
+Suggested-by: Daiki Ueno <ueno@gnu.org>
+
+The name-constraints.sh hunk depends on the raw_dn check
+from gnutls-3.8.10-1890-nc-dn-subject.patch series,
+so it got moved there.
+
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+ lib/x509/name_constraints.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/lib/x509/name_constraints.c b/lib/x509/name_constraints.c
+index 81ac98c..c31c7b5 100644
+--- a/lib/x509/name_constraints.c
++++ b/lib/x509/name_constraints.c
+@@ -1309,6 +1309,14 @@ has_constraints_of_type(gnutls_x509_name_constraints_t nc,
+ 		if (rtype == type)
+ 			return gnutls_assert_val(0);
+ 	}
++	for (i = 0;; i++) {
++		ret = gnutls_x509_name_constraints_get_permitted(nc, i, &rtype,
++								 &rname);
++		if (ret < 0)
++			break;
++		if (rtype == type)
++			return gnutls_assert_val(0);
++	}
+ 
+ 	return 1;
+ }
+-- 
+2.56.0
+
+From 4a4a600fd18027d24ad525dbb671d0ae4d6d1ccd Mon Sep 17 00:00:00 2001
+From: Alexander Sosedkin <asosedkin@redhat.com>
+Date: Mon, 3 Aug 2026 18:40:38 +0200
+Subject: [PATCH 5/5] tests/name-constraints: add tests for unsupported constraints
+
+Signed-off-by: Alexander Sosedkin <asosedkin@redhat.com>
+Backported-by: Alexander Sosedkin <asosedkin@redhat.com>
+---
+  cfg.mk                   |   2 +-
+  tests/name-constraints.c | 112 +++++++++++++++++++++++++++++++++++++++++++++--
+  2 files changed, 110 insertions(+), 4 deletions(-)
+
+diff --git a/cfg.mk b/cfg.mk
+index 1b94279..98fefc2 100644
+--- a/cfg.mk
++++ b/cfg.mk
+@@ -45,7 +45,7 @@ VC_LIST_ALWAYS_EXCLUDE_REGEX = ^maint.mk|gtk-doc.make|m4/pkg|doc/fdl-1.3.texi|sr
+ 
+ # Explicit syntax-check exceptions.
+ exclude_file_name_regexp--sc_copyright_check = ^./gnulib/.*$$
+-exclude_file_name_regexp--sc_error_message_uppercase = ^doc/examples/ex-cxx.cpp|src/certtool.c|src/ocsptool.c|src/crywrap/crywrap.c|tests/pkcs12_encode.c$$
++exclude_file_name_regexp--sc_error_message_uppercase = ^doc/examples/ex-cxx.cpp|src/certtool.c|src/ocsptool.c|src/crywrap/crywrap.c|tests/pkcs12_encode.c|tests/name-constraints.c$$
+ exclude_file_name_regexp--sc_file_system = ^doc/doxygen/Doxyfile
+ exclude_file_name_regexp--sc_prohibit_cvs_keyword = ^lib/nettle/.*$$
+ exclude_file_name_regexp--sc_prohibit_undesirable_word_seq = ^tests/nist-pkits/gnutls-nist-tests.html$$
+diff --git a/tests/name-constraints.c b/tests/name-constraints.c
+index e85c03a..d287cec 100644
+--- a/tests/name-constraints.c
++++ b/tests/name-constraints.c
+@@ -348,9 +348,115 @@ void doit(void)
+ 	gnutls_x509_name_constraints_deinit(nc);
+ 	gnutls_x509_crt_deinit(crt);
+ 
+-	/* 4: corner cases */
++	/* 4: unsupported constraints */
+ 
+-	/* 4a: empty excluded name (works as wildcard) */
++	/* 4a: SAN_DN */
++
++	ret = gnutls_x509_name_constraints_init(&nc);
++	check_for_error(ret);
++
++	set_name("CN=Test2", &name); /* no constraints: accepted */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_DN, &name);
++	check_test_result(ret, NAME_ACCEPTED, &name);
++
++	set_name("example.com", &name);
++	ret = gnutls_x509_name_constraints_add_excluded(nc, GNUTLS_SAN_DNSNAME,
++							&name);
++	check_for_error(ret);
++
++	set_name("CN=Test2", &name); /* unrelated constraints: still accepted */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_DN, &name);
++	check_test_result(ret, NAME_ACCEPTED, &name);
++
++	set_name("CN=Test1", &name);
++	ret = gnutls_x509_name_constraints_add_permitted(nc, GNUTLS_SAN_DN,
++							 &name);
++	check_for_error(ret);
++
++	set_name("CN=Test2", &name); /* mismatch: rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_DN, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	set_name("CN=Test2", &name);
++	ret = gnutls_x509_name_constraints_add_permitted(nc, GNUTLS_SAN_DN,
++							 &name);
++	check_for_error(ret);
++
++	set_name("CN=Test2", &name); /* match: rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_DN, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	gnutls_x509_name_constraints_deinit(nc);
++
++	ret = gnutls_x509_name_constraints_init(&nc);
++	check_for_error(ret);
++
++	set_name("CN=Test1", &name);
++	ret = gnutls_x509_name_constraints_add_excluded(nc, GNUTLS_SAN_DN,
++							&name);
++	check_for_error(ret);
++
++	set_name("CN=TestX", &name); /* mismatch: rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_DN, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	gnutls_x509_name_constraints_deinit(nc);
++
++	/* 4b: SAN_URI */
++
++	ret = gnutls_x509_name_constraints_init(&nc);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name); /* no constraints: accepted */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_URI, &name);
++	check_test_result(ret, NAME_ACCEPTED, &name);
++
++	set_name("CN=Test1", &name);
++	ret = gnutls_x509_name_constraints_add_permitted(nc, GNUTLS_SAN_DN,
++							 &name);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name); /* unrelated type: accepted */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_URI, &name);
++	check_test_result(ret, NAME_ACCEPTED, &name);
++
++	set_name("spiffe://example.org/excluded", &name);
++	ret = gnutls_x509_name_constraints_add_excluded(nc, GNUTLS_SAN_URI,
++							&name);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name); /* rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_URI, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	set_name("spiffe://example.org/", &name);
++	ret = gnutls_x509_name_constraints_add_permitted(nc, GNUTLS_SAN_URI,
++							 &name);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name); /* rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_URI, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	gnutls_x509_name_constraints_deinit(nc);
++
++	ret = gnutls_x509_name_constraints_init(&nc);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name);
++	ret = gnutls_x509_name_constraints_add_permitted(nc, GNUTLS_SAN_URI,
++							 &name);
++	check_for_error(ret);
++
++	set_name("spiffe://example.org/", &name); /* rejected (unsupported) */
++	ret = gnutls_x509_name_constraints_check(nc, GNUTLS_SAN_URI, &name);
++	check_test_result(ret, NAME_REJECTED, &name);
++
++	gnutls_x509_name_constraints_deinit(nc);
++
++	/* 5: corner cases */
++
++	/* 5a: empty excluded name (works as wildcard) */
+ 
+ 	ret = gnutls_x509_name_constraints_init(&nc);
+ 	check_for_error(ret);
+@@ -366,7 +472,7 @@ void doit(void)
+ 
+ 	gnutls_x509_name_constraints_deinit(nc);
+ 
+-	/* 4b: case insensitivity */
++	/* 5b: case insensitivity */
+ 
+ 	ret = gnutls_x509_name_constraints_init(&nc);
+ 	check_for_error(ret);
+-- 
+2.56.0
+

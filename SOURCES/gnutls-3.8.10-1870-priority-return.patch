@@ -1,0 +1,29 @@
+From fa97b0f37d8ba7a1e29896fe8c8651323a860721 Mon Sep 17 00:00:00 2001
+From: Zoltan Fridrich <zfridric@redhat.com>
+Date: Tue, 5 May 2026 17:06:07 +0200
+Subject: [PATCH] priority.c: add missing return in
+ gnutls_priority_certificate_type_list2
+
+Fixes: #1870
+Reported-by: Joshua Rogers of AISLE Research Team <joshua@joshua.hu>
+Signed-off-by: Zoltan Fridrich <zfridric@redhat.com>
+---
+ lib/priority.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/priority.c b/lib/priority.c
+index 9d99c2681..e741e1718 100644
+--- a/lib/priority.c
++++ b/lib/priority.c
+@@ -4104,7 +4104,7 @@ int gnutls_priority_certificate_type_list2(gnutls_priority_t pcache,
+ 		break;
+ 	default:
+ 		// Invalid target given
+-		gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
++		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+ 	}
+ 
+ 	// Found a matching target but non of them had any ctypes set
+-- 
+2.56.0
+

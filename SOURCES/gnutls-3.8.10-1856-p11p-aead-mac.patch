@@ -1,0 +1,84 @@
+From bb2ac9f6ec93d57f4bdb1ca73c7dfe33df8309d2 Mon Sep 17 00:00:00 2001
+From: Zoltan Fridrich <zfridric@redhat.com>
+Date: Thu, 30 Apr 2026 14:00:01 +0200
+Subject: [PATCH] p11_ciphers, p11_macs: add missing error checks
+
+Fixes: #1856
+Fixes: #1872
+Related: #1821
+Introduced-in: a0e381827ca10b001cb0fc82e6ee79f10554f829 3.8.10
+Introduced-in: ce47488add59abbd0a061ceccf27182a66c34a36 3.8.10
+Reported-by: Joshua Rogers of AISLE Research Team <joshua@joshua.hu>
+Signed-off-by: Zoltan Fridrich <zfridric@redhat.com>
+---
+ lib/pkcs11/p11_cipher.c | 14 ++++++++++++--
+ lib/pkcs11/p11_mac.c    | 18 ++++++++++++++----
+ 2 files changed, 26 insertions(+), 6 deletions(-)
+
+diff --git a/lib/pkcs11/p11_cipher.c b/lib/pkcs11/p11_cipher.c
+index 7f749de90..23d9e6b69 100644
+--- a/lib/pkcs11/p11_cipher.c
++++ b/lib/pkcs11/p11_cipher.c
+@@ -486,8 +486,13 @@ static int wrap_p11_cipher_aead_encrypt(void *_ctx, const void *iv,
+ 					void *enc, size_t enc_size)
+ {
+ 	struct p11_cipher_ctx *ctx = _ctx;
++	int ret;
++
++	ret = ctx->cipher->set_params(ctx, iv, iv_size, auth, auth_size,
++				      tag_size);
++	if (ret < 0)
++		return gnutls_assert_val(ret);
+ 
+-	ctx->cipher->set_params(ctx, iv, iv_size, auth, auth_size, tag_size);
+ 	return wrap_p11_cipher_encrypt(_ctx, plain, plain_size, enc, enc_size);
+ }
+ 
+@@ -498,8 +503,13 @@ static int wrap_p11_cipher_aead_decrypt(void *_ctx, const void *iv,
+ 					void *plain, size_t plain_size)
+ {
+ 	struct p11_cipher_ctx *ctx = _ctx;
++	int ret;
++
++	ret = ctx->cipher->set_params(ctx, iv, iv_size, auth, auth_size,
++				      tag_size);
++	if (ret < 0)
++		return gnutls_assert_val(ret);
+ 
+-	ctx->cipher->set_params(ctx, iv, iv_size, auth, auth_size, tag_size);
+ 	return wrap_p11_cipher_decrypt(_ctx, enc, enc_size, plain, plain_size);
+ }
+ 
+diff --git a/lib/pkcs11/p11_mac.c b/lib/pkcs11/p11_mac.c
+index 02e897e68..41f58258c 100644
+--- a/lib/pkcs11/p11_mac.c
++++ b/lib/pkcs11/p11_mac.c
+@@ -564,11 +564,21 @@ static int wrap_p11_mac_fast(gnutls_mac_algorithm_t alg, const void *nonce,
+ 	if (ret < 0)
+ 		return gnutls_assert_val(ret);
+ 
+-	if (ctx->mac->set_nonce != NULL)
+-		ctx->mac->set_nonce(ctx, nonce, nonce_size);
++	if (ctx->mac->set_nonce != NULL) {
++		ret = ctx->mac->set_nonce(ctx, nonce, nonce_size);
++		if (ret < 0) {
++			gnutls_assert();
++			goto cleanup;
++		}
++	}
+ 
+-	if (ctx->mac->set_key != NULL)
+-		ctx->mac->set_key(ctx, key, key_size);
++	if (ctx->mac->set_key != NULL) {
++		ret = ctx->mac->set_key(ctx, key, key_size);
++		if (ret < 0) {
++			gnutls_assert();
++			goto cleanup;
++		}
++	}
+ 
+ 	ret = sign_init(ctx, text, text_size);
+ 	if (ret < 0) {
+-- 
+2.56.0
+
